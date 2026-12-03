@@ -1,0 +1,33 @@
+{
+  "generated_at": "2026-12-03T09:16:56.649804+00:00",
+  "note": "Metrics computed on held-out test splits of the training dataset. Live production metrics require accumulating real restaurant order volume.",
+  "demand_forecasting": {
+    "dataset_rows": 1800,
+    "train_rows": 1440,
+    "test_rows": 360,
+    "is_synthetic_baseline": true,
+    "models": {
+      "baseline_rolling_avg": {
+        "mae": 1.571,
+        "rmse": 1.969,
+        "r2": 0.771
+      },
+      "random_forest": {
+        "mae": 1.549,
+        "rmse": 1.96,
+        "r2": 0.773
+      },
+      "xgboost": {
+        "mae": 1.561,
+        "rmse": 1.97,
+        "r2": 0.77
+      }
+    }
+  },
+  "sentiment_analysis": {
+    "corpus_size": 32,
+    "accuracy": 0.375,
+    "weighted_f1": 0.225,
+    "is_synthetic_baseline": true
+  }
+}

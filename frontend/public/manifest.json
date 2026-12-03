@@ -1,0 +1,10 @@
+{
+  "name": "FoodFusion ERP",
+  "short_name": "FoodFusion",
+  "description": "Smart Food Ordering & Restaurant Management System",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F7F5",
+  "theme_color": "#F26A21",
+  "icons": []
+}

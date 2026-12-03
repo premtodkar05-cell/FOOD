@@ -1,0 +1,58 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: foodfusion_postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-foodfusion_erp}
+      POSTGRES_USER: ${POSTGRES_USER:-foodfusion}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodfusion_dev_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-foodfusion}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ai_engine:
+    build:
+      context: ./ai_engine
+    container_name: foodfusion_ai_engine
+    ports:
+      - "8001:8001"
+
+  backend:
+    build:
+      context: ./backend
+    container_name: foodfusion_backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai_engine:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-foodfusion}:${POSTGRES_PASSWORD:-foodfusion_dev_password}@postgres:5432/${POSTGRES_DB:-foodfusion_erp}
+      AI_ENGINE_URL: http://ai_engine:8001
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-in-production}
+      JWT_REFRESH_SECRET_KEY: ${JWT_REFRESH_SECRET_KEY:-change-me-refresh-in-production}
+      CORS_ORIGINS: http://localhost:5173,http://localhost:3000
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "alembic upgrade head && python -m app.db.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: foodfusion_frontend
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  pgdata:
