@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from typing import Optional
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
@@ -264,7 +265,7 @@ async def get_ai_insights(
     }
 
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(f"{settings.AI_ENGINE_URL}/predict/overview", json=payload)
             if resp.status_code == 200:
                 return resp.json()
@@ -275,4 +276,72 @@ async def get_ai_insights(
         "status": "ai_service_unavailable",
         "message": "AI Engine service on port 8001 is offline. Start ai_engine to view live ML predictions.",
         "is_demo_data": True,
+    }
+
+
+def _quote_ident(db: Session, name: str) -> str:
+    return db.get_bind().dialect.identifier_preparer.quote(name)
+
+
+@router.get("/database/tables")
+def list_database_tables(
+    current_user: User = Depends(require_roles("super_admin")),
+    db: Session = Depends(get_db),
+):
+    """Lists all database tables and current row counts for inspecting existing data."""
+    bind = db.get_bind()
+    inspector = inspect(bind)
+    table_names = sorted(inspector.get_table_names())
+    tables = []
+    for name in table_names:
+        q_name = _quote_ident(db, name)
+        count = db.execute(text(f"SELECT COUNT(*) FROM {q_name}")).scalar() or 0
+        tables.append({"name": name, "row_count": int(count)})
+    return {
+        "dialect": bind.dialect.name,
+        "database_url": settings.DATABASE_URL.split("///")[-1] if settings.DATABASE_URL.startswith("sqlite") else bind.dialect.name,
+        "tables": tables,
+    }
+
+
+@router.get("/database/tables/{table_name}")
+def get_database_table_rows(
+    table_name: str,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    current_user: User = Depends(require_roles("super_admin")),
+    db: Session = Depends(get_db),
+):
+    """Returns paginated rows from an existing database table, redacting sensitive hash columns."""
+    bind = db.get_bind()
+    inspector = inspect(bind)
+    valid_tables = set(inspector.get_table_names())
+    if table_name not in valid_tables:
+        raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found")
+
+    q_name = _quote_ident(db, table_name)
+    total_rows = int(db.execute(text(f"SELECT COUNT(*) FROM {q_name}")).scalar() or 0)
+    result = db.execute(
+        text(f"SELECT * FROM {q_name} LIMIT :limit OFFSET :offset"),
+        {"limit": limit, "offset": offset},
+    )
+    columns = list(result.keys())
+    rows = []
+    for row in result.mappings():
+        cleaned = {}
+        for col in columns:
+            if col == "password_hash":
+                cleaned[col] = "[REDACTED]"
+            else:
+                val = row[col]
+                cleaned[col] = val if isinstance(val, (str, int, float, bool)) or val is None else str(val)
+        rows.append(cleaned)
+
+    return {
+        "table": table_name,
+        "columns": columns,
+        "total_rows": total_rows,
+        "limit": limit,
+        "offset": offset,
+        "rows": rows,
     }

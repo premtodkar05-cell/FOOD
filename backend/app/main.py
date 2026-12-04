@@ -52,6 +52,21 @@ app.include_router(delivery.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
 
 
+@app.get("/")
+def root():
+    return {
+        "service": settings.APP_NAME,
+        "status": "running",
+        "env": settings.APP_ENV,
+        "frontend_url": "http://localhost:5173",
+        "endpoints": {
+            "health": "/health",
+            "docs": "/docs",
+            "api_v1": "/api/v1",
+        },
+    }
+
+
 @app.get("/health")
 def health_check():
     return {"status": "healthy", "service": "foodfusion-erp-backend", "env": settings.APP_ENV}

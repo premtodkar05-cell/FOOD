@@ -1,9 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Activity, BrainCircuit, Building2, DollarSign, Shield, ShoppingBag, Users } from 'lucide-react';
+import { Activity, BrainCircuit, Building2, Database, DollarSign, Shield, ShoppingBag, Users } from 'lucide-react';
 import { AppShell, NavItem } from '../components/AppShell';
 import { Badge, Button, Card, StatCard } from '../components/ui/Primitives';
 import { apiRequest } from '../lib/api';
+
+interface DbTableMeta {
+  name: string;
+  row_count: number;
+}
+
+interface DbTableData {
+  table: string;
+  columns: string[];
+  total_rows: number;
+  rows: Record<string, unknown>[];
+}
 
 export const SuperAdminApp: React.FC = () => {
   const [tab, setTab] = useState('overview');
@@ -13,17 +25,36 @@ export const SuperAdminApp: React.FC = () => {
   const [roles, setRoles] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
   const [aiData, setAiData] = useState<any>(null);
+  const [dbInfo, setDbInfo] = useState<{ dialect: string; database_url: string; tables: DbTableMeta[] } | null>(null);
+  const [selectedTable, setSelectedTable] = useState<string>('');
+  const [tableData, setTableData] = useState<DbTableData | null>(null);
+  const [dbLoading, setDbLoading] = useState(false);
+
+  const loadTableRows = async (tableName: string) => {
+    setSelectedTable(tableName);
+    setDbLoading(true);
+    try {
+      const data = await apiRequest<DbTableData>(`/admin/database/tables/${encodeURIComponent(tableName)}?limit=50`);
+      setTableData(data);
+    } finally {
+      setDbLoading(false);
+    }
+  };
 
   const loadAll = async () => {
-    const [d, r, u, rl, lg, ai] = await Promise.all([
+    const [d, r, u, rl, lg, ai, db] = await Promise.all([
       apiRequest<any>('/admin/dashboard'),
       apiRequest<any[]>('/restaurants'),
       apiRequest<any[]>('/admin/users'),
       apiRequest<any[]>('/admin/roles'),
       apiRequest<any[]>('/admin/audit-logs'),
       apiRequest<any>('/admin/ai-insights'),
+      apiRequest<{ dialect: string; database_url: string; tables: DbTableMeta[] }>('/admin/database/tables'),
     ]);
-    setDash(d); setRestaurants(r); setUsers(u); setRoles(rl); setLogs(lg); setAiData(ai);
+    setDash(d); setRestaurants(r); setUsers(u); setRoles(rl); setLogs(lg); setAiData(ai); setDbInfo(db);
+    if (db.tables.length > 0 && !selectedTable) {
+      await loadTableRows(db.tables[0].name);
+    }
   };
 
   useEffect(() => {
@@ -40,6 +71,7 @@ export const SuperAdminApp: React.FC = () => {
     { id: 'restaurants', label: 'Restaurants', icon: <Building2 className="w-4 h-4" /> },
     { id: 'users', label: 'Users & RBAC', icon: <Shield className="w-4 h-4" /> },
     { id: 'ai', label: 'AI Analytics', icon: <BrainCircuit className="w-4 h-4" /> },
+    { id: 'database', label: 'Database', icon: <Database className="w-4 h-4" /> },
     { id: 'logs', label: 'Audit Logs', icon: <Users className="w-4 h-4" /> },
   ];
 
@@ -167,6 +199,81 @@ export const SuperAdminApp: React.FC = () => {
               <p className="text-sm text-[#777777]">Start the AI Engine service to inspect live model metrics.</p>
             )}
           </Card>
+        </div>
+      )}
+
+      {tab === 'database' && dbInfo && (
+        <div className="space-y-4">
+          <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold">Connected Database Explorer</h3>
+              <p className="text-xs text-[#777777]">
+                Engine: <span className="font-mono font-semibold text-[#222222]">{dbInfo.dialect}</span> · Source: <span className="font-mono">{dbInfo.database_url}</span>
+              </p>
+            </div>
+            <Badge tone="success">{dbInfo.tables.length} Tables Connected</Badge>
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+            <Card className="p-3 lg:col-span-1 max-h-[540px] overflow-y-auto">
+              <p className="text-xs font-semibold uppercase text-[#777777] px-2 pb-2">Tables</p>
+              <div className="space-y-1">
+                {dbInfo.tables.map((t) => (
+                  <button
+                    key={t.name}
+                    onClick={() => loadTableRows(t.name)}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded text-xs text-left transition-colors ${
+                      selectedTable === t.name
+                        ? 'bg-[#252525] text-white font-semibold'
+                        : 'hover:bg-[#F7F7F5] text-[#222222]'
+                    }`}
+                  >
+                    <span className="font-mono truncate">{t.name}</span>
+                    <span className={`ml-2 px-1.5 py-0.5 rounded text-[11px] ${selectedTable === t.name ? 'bg-[#F26A21] text-white' : 'bg-[#F7F7F5] text-[#777777]'}`}>
+                      {t.row_count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </Card>
+
+            <Card className="lg:col-span-3 overflow-x-auto">
+              <div className="px-4 py-3 border-b border-[#E5E5E5] flex items-center justify-between bg-[#F7F7F5]">
+                <span className="text-xs font-mono font-semibold">{selectedTable || 'Select a table'}</span>
+                {tableData && (
+                  <span className="text-xs text-[#777777]">
+                    Showing {tableData.rows.length} of {tableData.total_rows} rows
+                  </span>
+                )}
+              </div>
+              {dbLoading ? (
+                <div className="p-6 text-xs text-[#777777]">Loading table data...</div>
+              ) : tableData && tableData.rows.length > 0 ? (
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[#F7F7F5] border-b border-[#E5E5E5] text-[#777777]">
+                    <tr>
+                      {tableData.columns.map((col) => (
+                        <th key={col} className="px-3 py-2 font-mono whitespace-nowrap">{col}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E5E5]">
+                    {tableData.rows.map((row, idx) => (
+                      <tr key={idx}>
+                        {tableData.columns.map((col) => (
+                          <td key={col} className="px-3 py-2 max-w-[240px] truncate font-mono text-[11px]" title={String(row[col] ?? '')}>
+                            {row[col] === null ? <span className="text-[#999999]">NULL</span> : String(row[col])}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="p-6 text-xs text-[#777777]">No rows in this table.</div>
+              )}
+            </Card>
+          </div>
         </div>
       )}
 

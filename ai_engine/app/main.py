@@ -14,7 +14,30 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = BASE_DIR / "models"
 REPORTS_DIR = BASE_DIR / "reports"
 
-app = FastAPI(title="FoodFusion ERP — AI Intelligence Engine", version="1.0.0")
+from contextlib import asynccontextmanager
+
+_MODEL_CACHE: Dict[str, Any] = {}
+MODEL_FILES = ("demand_rf.joblib", "demand_xgb.joblib", "sentiment_nlp.joblib")
+
+
+def _load_model(filename: str):
+    if filename in _MODEL_CACHE:
+        return _MODEL_CACHE[filename]
+    path = MODELS_DIR / filename
+    if path.exists():
+        _MODEL_CACHE[filename] = joblib.load(path)
+        return _MODEL_CACHE[filename]
+    return None
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    for filename in MODEL_FILES:
+        _load_model(filename)
+    yield
+
+
+app = FastAPI(title="FoodFusion ERP — AI Intelligence Engine", version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -22,13 +45,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-def _load_model(filename: str):
-    path = MODELS_DIR / filename
-    if path.exists():
-        return joblib.load(path)
-    return None
 
 
 class OverviewRequest(BaseModel):
@@ -40,6 +56,23 @@ class OverviewRequest(BaseModel):
 
 class SentimentRequest(BaseModel):
     text: str
+
+
+@app.get("/")
+def root():
+    return {
+        "service": "FoodFusion ERP — AI Intelligence Engine",
+        "status": "running",
+        "frontend_url": "http://localhost:5173",
+        "backend_url": "http://127.0.0.1:8000",
+        "endpoints": {
+            "health": "/health",
+            "docs": "/docs",
+            "evaluation": "/models/evaluation",
+            "predict_overview": "/predict/overview",
+            "predict_sentiment": "/predict/sentiment",
+        },
+    }
 
 
 @app.get("/health")
