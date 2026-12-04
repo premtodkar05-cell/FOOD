@@ -1,5 +1,7 @@
 from functools import lru_cache
+import os
 from typing import List
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +26,19 @@ class Settings(BaseSettings):
     FCM_SANDBOX_MODE: bool = True
     CLOUDINARY_SANDBOX_MODE: bool = True
     RATE_LIMIT_PER_MINUTE: int = 120
+
+    @model_validator(mode="after")
+    def normalize_runtime_settings(self) -> "Settings":
+        url = self.DATABASE_URL.strip()
+        if url.startswith("postgres://"):
+            url = "postgresql+psycopg://" + url[len("postgres://"):]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+psycopg://" + url[len("postgresql://"):]
+        elif os.environ.get("VERCEL") and url == "sqlite:///./foodfusion.db":
+            # Vercel's deployment bundle is read-only; /tmp is writable for SQLite fallback.
+            url = "sqlite:////tmp/foodfusion.db"
+        self.DATABASE_URL = url
+        return self
 
     @property
     def cors_origins_list(self) -> List[str]:

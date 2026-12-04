@@ -1,18 +1,28 @@
-import time
 from collections import defaultdict
+from contextlib import asynccontextmanager
+import time
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1 import admin, auth, delivery, employees, finance, inventory, orders, restaurants
 from app.core.config import get_settings
+from app.db.init_db import ensure_db_initialized
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    ensure_db_initialized()
+    yield
+
 
 app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
     description="FoodFusion ERP — Smart Food Ordering & Restaurant Management System API",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
